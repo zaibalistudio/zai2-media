@@ -1,0 +1,28 @@
+# Внешний часовой Z.AI BALI v2 (раздел 5): живёт вне сервера. Раз в 10 минут читает время последнего снимка состояния.
+# Снимок старше 20 минут или не читается — запуск падает, GitHub шлёт письмо владельцу аккаунта. Ключей здесь нет, только закрытый адрес.
+name: sentinel
+on:
+  schedule:
+    - cron: "*/10 * * * *"
+  workflow_dispatch:
+permissions: {}
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: server heartbeat
+        env:
+          STATUS_URL: ${{ secrets.STATUS_URL }}
+        run: |
+          curl -fsS --max-time 30 "$STATUS_URL?t=$(date +%s)" -o status.json || { echo "::error::состояние сервера не читается"; exit 1; }
+          python3 - <<'PY'
+          import json, sys
+          from datetime import datetime, timezone
+          t = datetime.fromisoformat(json.load(open("status.json"))["taken_at"])
+          age = (datetime.now(timezone.utc) - t).total_seconds() / 60
+          print(f"снимку {age:.0f} мин")
+          if age > 20:
+              print(f"::error::сервер молчит {age:.0f} минут")
+              sys.exit(1)
+          PY
